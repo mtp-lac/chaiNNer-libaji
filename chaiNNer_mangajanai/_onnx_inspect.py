@@ -849,7 +849,7 @@ def precision_hint(
             return f"{backend} cannot run bf16 models; use an fp16 or fp32 export."
         return None
 
-    # CUDA backends: tensorrt / tensorrt_rtx
+    # CUDA backends: tensorrt / tensorrt_rtx / cuda
     if compute_capability is None:
         return None
 

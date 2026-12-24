@@ -36,6 +36,9 @@ class AjiBackend(IntEnum):
     DIRECTML = 2
     TENSORRT_RTX = 3
     VULKAN = 4
+    # libaji 0.35.1+: native CUDA kernels without TensorRT (aji_cuda,
+    # NVIDIA sm_80+); older libaji builds reject this value.
+    CUDA = 6
 
 
 class AjiStatus(IntEnum):

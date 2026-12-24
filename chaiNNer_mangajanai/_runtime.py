@@ -79,6 +79,8 @@ _TRTRTX_AUTO_CC: frozenset[tuple[int, int]] = frozenset(
     }
 )
 _TRT_MIN_CC = (7, 5)
+# aji_cuda's native kernels require Ampere or newer (sm_80+).
+_CUDA_MIN_CC = (8, 0)
 _NATIVE_ARCH_CANDIDATES = frozenset({"HAT", "DAT", "FDAT", "ESRGAN", "SPAN", "Compact"})
 
 _NATIVE_USED_RE = re.compile(r"native kernels:\s*(.+?)\s*\((.+)\)\s*$")
@@ -153,6 +155,7 @@ class BackendChoice(str, Enum):
     AUTO = "auto"
     TENSORRT_RTX = "tensorrt_rtx"
     TENSORRT = "tensorrt"
+    CUDA = "cuda"
     DIRECTML = "directml"
     VULKAN = "vulkan"
 
@@ -160,6 +163,7 @@ class BackendChoice(str, Enum):
         mapping = {
             BackendChoice.TENSORRT_RTX: AjiBackend.TENSORRT_RTX,
             BackendChoice.TENSORRT: AjiBackend.TENSORRT,
+            BackendChoice.CUDA: AjiBackend.CUDA,
             BackendChoice.DIRECTML: AjiBackend.DIRECTML,
             BackendChoice.VULKAN: AjiBackend.VULKAN,
         }
@@ -439,12 +443,14 @@ def resolve_backend_and_device(
             candidates = [
                 BackendChoice.TENSORRT_RTX,
                 BackendChoice.TENSORRT,
+                BackendChoice.CUDA,
                 BackendChoice.DIRECTML,
                 BackendChoice.VULKAN,
             ]
         else:
             candidates = [
                 BackendChoice.TENSORRT,
+                BackendChoice.CUDA,
                 BackendChoice.VULKAN,
             ]
 
@@ -467,6 +473,13 @@ def resolve_backend_and_device(
                 continue
 
             selected = devs[gpu_index]
+            if aji_be == AjiBackend.CUDA:
+                cc = selected.compute_capability
+                if cc is not None and cc < _CUDA_MIN_CC:
+                    errors.append(
+                        f"{cand.value}: {selected.name} (SM {cc[0]}.{cc[1]}) below SM 8.0"
+                    )
+                    continue
             if aji_be in (AjiBackend.TENSORRT, AjiBackend.TENSORRT_RTX):
                 cc = selected.compute_capability
                 if cc is not None and cc < _TRT_MIN_CC:
@@ -515,6 +528,14 @@ def resolve_backend_and_device(
         cc = selected.compute_capability
         if cc is not None and cc < _TRT_MIN_CC:
             raise AjiError(_too_old_message([selected]))
+    if aji_be == AjiBackend.CUDA:
+        cc = selected.compute_capability
+        if cc is not None and cc < _CUDA_MIN_CC:
+            raise AjiError(
+                "CUDA backend requires an NVIDIA Ampere or newer GPU "
+                f"(compute capability 8.0+); found {selected.name} "
+                f"(SM {cc[0]}.{cc[1]})."
+            )
 
     return choice, aji_be, selected
 
@@ -1227,6 +1248,16 @@ class RuntimeManager:
             trtexec=trtexec,
         )
 
+        if (
+            kernel_mode == KernelMode.TRT_ENGINE_ONLY
+            and ctx.aji_backend == AjiBackend.CUDA
+        ):
+            raise AjiError(
+                "Kernel Mode 'TensorRT Engine Only' cannot run on the CUDA "
+                "backend, which has no TensorRT engine; use Kernel Mode "
+                "'Auto' or 'Native Kernels Only', or pick a TensorRT backend."
+            )
+
         hint = precision_hint(
             ctx.backend_choice.value,
             ctx.device.compute_capability,
@@ -1339,10 +1370,14 @@ class RuntimeManager:
                     mem = ctx.get_memory(m_ptr)
                     log_used, native_desc, fallback_reason = _parse_native_logs(logs)
 
-                    if ctx.aji_backend == AjiBackend.VULKAN:
+                    if ctx.aji_backend in (AjiBackend.VULKAN, AjiBackend.CUDA):
                         using_native = True
                         if not native_desc:
-                            native_desc = "Vulkan native kernels"
+                            native_desc = (
+                                "Vulkan native kernels"
+                                if ctx.aji_backend == AjiBackend.VULKAN
+                                else "CUDA native kernels"
+                            )
                     elif log_used is not None:
                         using_native = log_used
                     elif (

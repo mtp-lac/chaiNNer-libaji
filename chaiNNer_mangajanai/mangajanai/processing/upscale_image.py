@@ -32,7 +32,7 @@ if processing_group is not None:
             "Upscales an image using a MangaJaNai (libaji) ONNX model. "
             "Supports MangaJaNai's native custom CUDA kernels (such as HAT-L for "
             "IllustrationJaNai_V3_detail on RTX 30/40/50 GPUs) as well as "
-            "TensorRT, TensorRT-RTX, DirectML, and Vulkan backends."
+            "TensorRT, TensorRT-RTX, CUDA, DirectML, and Vulkan backends."
         ),
         icon="MdAutoAwesome",
         inputs=[

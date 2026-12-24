@@ -132,6 +132,9 @@ class FakeAjiRaw:
             int(AjiBackend.VULKAN): [
                 FakeDevice(0x80000001, "NVIDIA GeForce RTX 4090", 24 << 30, 8, 9)
             ],
+            int(AjiBackend.CUDA): [
+                FakeDevice(0x80000001, "NVIDIA GeForce RTX 4090", 24 << 30, 8, 9)
+            ],
         }
         self.native_supported_models = native_supported_models
         self.scale = scale
@@ -274,8 +277,9 @@ class FakeAjiRaw:
             }
         )
 
-        if ctx.backend == AjiBackend.VULKAN and not can_native:
-            ctx.last_error = f"{stem}: Vulkan native lowering failed: {reason}"
+        if ctx.backend in (AjiBackend.VULKAN, AjiBackend.CUDA) and not can_native:
+            name = "Vulkan" if ctx.backend == AjiBackend.VULKAN else "CUDA"
+            ctx.last_error = f"{stem}: {name} native lowering failed: {reason}"
             return None
 
         if use_native:

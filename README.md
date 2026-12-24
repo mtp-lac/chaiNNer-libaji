@@ -11,9 +11,10 @@ A custom [chaiNNer](https://github.com/chaiNNer-org/chaiNNer) package (`chaiNNer
   - Automatically lowers supported 3-channel dynamic-shape ONNX models — including **`IllustrationJaNai_V3_detail` (HAT-L 4x bf16)**, DAT / DAT2, FDAT, ESRGAN, SPAN, SPANF3, and Compact — directly onto MangaJaNai's fused Tensor Core CUDA kernels (`tfm` + `gconv`) on NVIDIA Ampere / Ada / Blackwell GPUs (SM 8.0+).
   - `libaji` owns kernel selection, compilation, and cache reuse. The node passes load options to the library and waits for its result; the optional **Probe Native Kernel** diagnostic does not gate execution. **Kernel Mode** selects `Auto`, `Native Kernels Only` (checked after loading), or `TensorRT Engine Only`.
 - **Multi-Backend Support**:
-  - `Auto` (matches `MangaJaNaiCLI` policy: tries TensorRT-RTX on supported consumer RTX/GTX GPUs, then TensorRT, DirectML, Vulkan)
+  - `Auto` (tries TensorRT-RTX on supported consumer RTX/GTX GPUs, then TensorRT, CUDA, DirectML, Vulkan)
   - `TensorRT-RTX` (`AJI_IMG_TENSORRT_RTX`)
-  - `TensorRT` (`AJI_IMG_TENSORRT`)
+  - `TensorRT` (`AJI_IMG_TENSORRT`; on libaji 0.35.1+ it falls back to the CUDA backend when TensorRT can't load)
+  - `CUDA (Native Kernels)` (`AJI_IMG_CUDA`, libaji 0.35.1+): native kernels only, no TensorRT runtime needed, NVIDIA SM 8.0+, 3-channel dynamic-shape models, no engine fallback
   - `DirectML` (`AJI_IMG_DIRECTML`, Windows)
   - `Vulkan` (`AJI_IMG_VULKAN`)
 - **Error Details in chaiNNer**: Failed context creation, model loading/building, and inference include the library's primary error and up to 16 recent warning/error callback messages in the node exception. If the library references a `.build.log` inside the configured engine cache, the error also includes its last 32 lines (reading at most 8 KiB). The diagnostic Probe node returns these details in its unsupported reason. Warnings alone do not fail successful operations.
@@ -39,7 +40,7 @@ A custom [chaiNNer](https://github.com/chaiNNer-org/chaiNNer) package (`chaiNNer
     - `%LOCALAPPDATA%\the-database\aji` (shared user store), or
     - `%LOCALAPPDATA%\Programs\MangaJaNaiConverterGui\runtime` (app-local store)
   - Downloaded MangaJaNai / IllustrationJaNai `.onnx` models live under `packs\models-*\` in whichever of those two store locations you selected in MangaJaNaiConverterGui.
-- **Otherwise** (standalone `animejanai-inference` / `libaji` release, Linux, or a custom install path), obtain `aji.dll` (or `libaji.so` on Linux) and its sibling backend DLLs (`aji_trtrtx.dll`, `aji_trt.dll`, `aji_dml.dll`, `aji_vk.dll`, plus `aji-runtime.json` or TensorRT/CUDA/DirectML runtime DLLs as needed), and make them discoverable via any of (in precedence order):
+- **Otherwise** (standalone `animejanai-inference` / `libaji` release, Linux, or a custom install path), obtain `aji.dll` (or `libaji.so` on Linux) and its sibling backend DLLs (`aji_trtrtx.dll`, `aji_trt.dll`, `aji_cuda.dll`, `aji_dml.dll`, `aji_vk.dll`, plus `aji-runtime.json` or TensorRT/CUDA/DirectML runtime DLLs as needed; on Linux the siblings are `libaji_trt.so`, `libaji_cuda.so`, `libaji_vk.so`), and make them discoverable via any of (in precedence order):
   1. Environment variable `AJI_LIB_PATH` (full path to `aji.dll` / `libaji.so`) or `AJI_LIB_DIR` (directory containing `aji.dll`, or an install root with an `inference/` or `bin/` subfolder), or
   2. Copy the binaries into `chaiNNer_mangajanai/bin/` (installed at `<backend-src>/packages/chaiNNer_mangajanai/bin/` — e.g. `resources/src/packages/chaiNNer_mangajanai/bin/` in packaged chaiNNer or `backend/src/packages/chaiNNer_mangajanai/bin/` in a source checkout), or
   3. Install **MangaJaNaiConverterGui** to its default location (`%LOCALAPPDATA%\Programs\MangaJaNaiConverterGui`).
@@ -61,7 +62,7 @@ Options:
 
 1. Use an NVIDIA RTX 30 / 40 / 50 series GPU (**SM 8.0+** — required for `bf16` and MangaJaNai's native HAT-L kernels).
 2. Load `IllustrationJaNai_V3_detail.onnx` in **Load Model** (it immediately displays `HAT`, `RGB🠚RGB`, `BF16`, `Dynamic`, and `Native Kernel` tags).
-3. On **Upscale Image**, set **Backend** to `Auto`, `TensorRT`, or `TensorRT-RTX`, and set **Kernel Mode** to `Auto (Prefer Native Kernels)` or `Native Kernels Only`.
+3. On **Upscale Image**, set **Backend** to `Auto`, `TensorRT`, `TensorRT-RTX`, or `CUDA (Native Kernels)`, and set **Kernel Mode** to `Auto (Prefer Native Kernels)` or `Native Kernels Only` (`TensorRT Engine Only` does not apply to the CUDA backend).
 4. Choose a tile size appropriate for the model (512 px default). The configured tile dimensions are passed directly to `libaji`, which decides whether native kernels can use them; **Even Tiles** can request 16-pixel tile splitting when needed.
 5. Optionally run **Probe Native Kernel** first to verify native lowering and inspect weight/activation VRAM usage before upscaling.
 

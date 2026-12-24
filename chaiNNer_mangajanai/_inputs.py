@@ -36,6 +36,7 @@ def MangaJaNaiBackendDropdown(include_default: bool = True) -> DropDownInput[str
             {"option": "Auto", "value": "auto"},
             {"option": "TensorRT-RTX", "value": "tensorrt_rtx"},
             {"option": "TensorRT", "value": "tensorrt"},
+            {"option": "CUDA (Native Kernels)", "value": "cuda"},
             {"option": "DirectML", "value": "directml"},
             {"option": "Vulkan", "value": "vulkan"},
         ]

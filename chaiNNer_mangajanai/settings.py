@@ -15,12 +15,13 @@ if package is not None:
             key="backend",
             description=(
                 "Default inference backend for MangaJaNai (libaji). "
-                "Auto tries TensorRT-RTX, TensorRT, DirectML, and Vulkan."
+                "Auto tries TensorRT-RTX, TensorRT, CUDA, DirectML, and Vulkan."
             ),
             options=[
                 {"label": "Auto (Recommended)", "value": "auto"},
                 {"label": "TensorRT-RTX", "value": "tensorrt_rtx"},
                 {"label": "TensorRT", "value": "tensorrt"},
+                {"label": "CUDA (Native Kernels)", "value": "cuda"},
                 {"label": "DirectML", "value": "directml"},
                 {"label": "Vulkan", "value": "vulkan"},
             ],
@@ -34,7 +35,7 @@ if package is not None:
             key="gpu_index",
             description=(
                 "Zero-based GPU index within the selected libaji backend "
-                "(TensorRT, TensorRT-RTX, DirectML, or Vulkan)."
+                "(TensorRT, TensorRT-RTX, CUDA, DirectML, or Vulkan)."
             ),
             min=0,
             max=15,

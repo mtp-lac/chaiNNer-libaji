@@ -4,7 +4,7 @@ from system import is_arm_mac
 
 package_description = (
     "MangaJaNai integrates libaji (animejanai-inference) into chaiNNer to upscale "
-    "manga and illustrations using TensorRT, TensorRT-RTX, DirectML, or Vulkan, "
+    "manga and illustrations using TensorRT, TensorRT-RTX, CUDA, DirectML, or Vulkan, "
     "including MangaJaNai's native custom CUDA kernels for models such as "
     "IllustrationJaNai_V3_detail (HAT-L 4x), DAT2, FDAT, ESRGAN, and SPAN."
 )

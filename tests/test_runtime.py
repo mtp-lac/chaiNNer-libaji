@@ -849,3 +849,80 @@ def test_production_discovery_caches_defaults_until_shutdown(
     ctx3 = mgr.get_or_create_context(backend_choice=BackendChoice.TENSORRT)
     assert ctx3.cache_dir == str(engines_v2)
     mgr.shutdown_all()
+
+
+def test_cuda_backend_auto_order_and_sm_gate() -> None:
+    # No TensorRT backends: Auto reaches CUDA before DirectML/Vulkan.
+    lib, _ = make_fake_library(
+        devices_by_backend={
+            int(AjiBackend.CUDA): [
+                FakeDevice(10, "NVIDIA GeForce RTX 4090", 24 << 30, 8, 9)
+            ],
+            int(AjiBackend.DIRECTML): [
+                FakeDevice(10, "NVIDIA GeForce RTX 4090", 24 << 30, 0, 0)
+            ],
+            int(AjiBackend.VULKAN): [
+                FakeDevice(10, "NVIDIA GeForce RTX 4090", 24 << 30, 8, 9)
+            ],
+        }
+    )
+    choice, backend, dev = resolve_backend_and_device(lib, BackendChoice.AUTO)
+    assert choice == BackendChoice.CUDA
+    assert backend == AjiBackend.CUDA
+    assert int(backend) == 6
+    assert dev.name == "NVIDIA GeForce RTX 4090"
+
+    # Pre-Ampere GPU: Auto skips CUDA (sm_80+ only) and falls to Vulkan;
+    # explicit CUDA fails cleanly naming the GPU.
+    lib_old, _ = make_fake_library(
+        devices_by_backend={
+            int(AjiBackend.CUDA): [
+                FakeDevice(10, "NVIDIA GeForce RTX 2080", 8 << 30, 7, 5)
+            ],
+            int(AjiBackend.VULKAN): [
+                FakeDevice(10, "NVIDIA GeForce RTX 2080", 8 << 30, 7, 5)
+            ],
+        }
+    )
+    choice_old, backend_old, _ = resolve_backend_and_device(
+        lib_old, BackendChoice.AUTO
+    )
+    assert choice_old == BackendChoice.VULKAN
+    assert backend_old == AjiBackend.VULKAN
+    with pytest.raises(AjiError, match="RTX 2080"):
+        resolve_backend_and_device(lib_old, BackendChoice.CUDA)
+
+
+def test_cuda_backend_loads_native_and_rejects_trt_engine_only(
+    tmp_path: Path,
+) -> None:
+    model_path = write_onnx_file(
+        tmp_path / "IllustrationJaNai_V3_detail.onnx",
+        weights=[("hat.weight", [180, 180, 3, 3], 16, b"\x00" * 64)],
+        in_channels=3,
+        height=None,
+        width=None,
+    )
+    lib, raw = make_fake_library(
+        native_supported_models={"IllustrationJaNai_V3_detail"}
+    )
+    mgr = RuntimeManager(library_loader=lambda _d: lib)
+
+    model = mgr.load_model(
+        model_path,
+        backend_choice=BackendChoice.CUDA,
+        kernel_mode=KernelMode.NATIVE_ONLY,
+    )
+    assert model.metadata.backend == BackendChoice.CUDA
+    assert model.metadata.aji_backend == AjiBackend.CUDA
+    assert model.metadata.using_native_kernels is True
+
+    with pytest.raises(AjiError, match="TensorRT Engine Only"):
+        mgr.load_model(
+            model_path,
+            backend_choice=BackendChoice.CUDA,
+            kernel_mode=KernelMode.TRT_ENGINE_ONLY,
+        )
+
+    mgr.shutdown_all()
+    assert raw.destroyed_before_models_released is False

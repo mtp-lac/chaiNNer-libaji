@@ -5,52 +5,52 @@ from pathlib import Path
 import numpy as np
 
 from api import NodeContext, registry
-from chaiNNer_mangajanai._runtime import MangaJaNaiModel, runtime_manager
+from chaiNNer_libaji._runtime import LibajiModel, runtime_manager
 from tests.fake_aji import make_fake_library
 from tests.onnx_builder import write_onnx_file
 
 
 def test_package_discovery_and_node_checks() -> None:
-    import chaiNNer_mangajanai  # noqa: F401
+    import chaiNNer_libaji  # noqa: F401
 
     pkg_parent = Path(__file__).resolve().parent.parent
     registry.load_nodes(pkg_parent)
 
     expected_schemas = {
-        "chainner:mangajanai:load_model",
-        "chainner:mangajanai:upscale_image",
-        "chainner:mangajanai:get_model_info",
-        "chainner:mangajanai:probe_native_kernel",
+        "chainner:libaji:load_model",
+        "chainner:libaji:upscale_image",
+        "chainner:libaji:get_model_info",
+        "chainner:libaji:probe_native_kernel",
     }
     assert expected_schemas.issubset(set(registry.nodes.keys()))
 
     # Load Model has single file input (like PyTorch Load Model)
-    load_node, _ = registry.nodes["chainner:mangajanai:load_model"]
+    load_node, _ = registry.nodes["chainner:libaji:load_model"]
     assert len(load_node.inputs) == 1
     assert load_node.outputs[0].label == "Model"
 
     # Upscale Image holds backend, kernel mode, tile, overlap, even_tiles, separate_alpha
-    up_node, _ = registry.nodes["chainner:mangajanai:upscale_image"]
+    up_node, _ = registry.nodes["chainner:libaji:upscale_image"]
     assert len(up_node.inputs) == 10
     sep_alpha = [i for i in up_node.inputs if i.label == "Separate Alpha"][0]
     assert sep_alpha.id == 2
 
-    info_node, _ = registry.nodes["chainner:mangajanai:get_model_info"]
+    info_node, _ = registry.nodes["chainner:libaji:get_model_info"]
     assert info_node.outputs[0].output_type == "0 | Input0.scaleWidth"
     assert [o.id for o in info_node.outputs] == [0, 1, 2, 11, 12, 13, 14, 15, 16]
 
     # Settings must NOT register libaji_dir as a CacheSetting (which renders as a cache toggle + Clear button)
-    setting_keys = [s.key for s in chaiNNer_mangajanai.package.settings]
+    setting_keys = [s.key for s in chaiNNer_libaji.package.settings]
     assert "libaji_dir" not in setting_keys
     assert "engine_cache" in setting_keys
 
 
 def test_end_to_end_pytorch_style_node_pipeline(tmp_path: Path) -> None:
-    import chaiNNer_mangajanai  # noqa: F401
-    from chaiNNer_mangajanai.mangajanai.io.load_model import load_model_node
-    from chaiNNer_mangajanai.mangajanai.processing.upscale_image import upscale_image_node
-    from chaiNNer_mangajanai.mangajanai.utility.get_model_info import get_model_info_node
-    from chaiNNer_mangajanai.mangajanai.utility.probe_native_kernel import probe_native_kernel_node
+    import chaiNNer_libaji  # noqa: F401
+    from chaiNNer_libaji.libaji.io.load_model import load_model_node
+    from chaiNNer_libaji.libaji.processing.upscale_image import upscale_image_node
+    from chaiNNer_libaji.libaji.utility.get_model_info import get_model_info_node
+    from chaiNNer_libaji.libaji.utility.probe_native_kernel import probe_native_kernel_node
 
     onnx_path = write_onnx_file(
         tmp_path / "4x_IllustrationJaNai_V3_detail.onnx",
@@ -93,13 +93,13 @@ def test_end_to_end_pytorch_style_node_pipeline(tmp_path: Path) -> None:
 
     # Load Model requires only the path (no GPU context created yet)
     model, dirname, stem = load_model_node(onnx_path)
-    assert isinstance(model, MangaJaNaiModel)
+    assert isinstance(model, LibajiModel)
     assert dirname == tmp_path
     assert stem == "4x_IllustrationJaNai_V3_detail"
     assert len(raw.load_calls) == 0
 
     # Host stock OnnxModel interface compatibility (Save Model, Get Model Info, Optimize Model)
-    assert model.sub_type == "MangaJaNai"
+    assert model.sub_type == "libaji"
     assert model.bytes == onnx_path.read_bytes()
     assert model.info.opset == 18
     assert model.info.dtype == "bf16"
@@ -107,7 +107,7 @@ def test_end_to_end_pytorch_style_node_pipeline(tmp_path: Path) -> None:
     assert model.info.scale_height == 4
 
     # Broadcast Navi type & PyTorch-style info tags on Load Model output
-    node_data, _ = registry.nodes["chainner:mangajanai:load_model"]
+    node_data, _ = registry.nodes["chainner:libaji:load_model"]
     out_prop = node_data.outputs[0]
     tags = out_prop.get_broadcast_data(model)["tags"]
     assert "HAT" in tags
@@ -118,11 +118,11 @@ def test_end_to_end_pytorch_style_node_pipeline(tmp_path: Path) -> None:
     assert "Native Kernel" in tags
 
     btype = out_prop.get_broadcast_type(model)
-    assert btype["fields"]["subType"]["value"] == "MangaJaNai"
+    assert btype["fields"]["subType"]["value"] == "libaji"
     assert btype["fields"]["arch"]["value"] == "HAT"
     assert btype["fields"]["scaleWidth"] == 4
 
-    # Get Model Info node consumes MangaJaNaiModel descriptor
+    # Get Model Info node consumes LibajiModel descriptor
     info = get_model_info_node(model)
     assert info[:8] == (4, 3, 3, "HAT", "bf16", 18, True, True)
     assert info[8] >= 0.0
@@ -175,9 +175,9 @@ def test_end_to_end_pytorch_style_node_pipeline(tmp_path: Path) -> None:
 
 
 def test_one_channel_model_separate_alpha_rgba(tmp_path: Path) -> None:
-    import chaiNNer_mangajanai  # noqa: F401
-    from chaiNNer_mangajanai.mangajanai.io.load_model import load_model_node
-    from chaiNNer_mangajanai.mangajanai.processing.upscale_image import upscale_image_node
+    import chaiNNer_libaji  # noqa: F401
+    from chaiNNer_libaji.libaji.io.load_model import load_model_node
+    from chaiNNer_libaji.libaji.processing.upscale_image import upscale_image_node
 
     onnx_path = write_onnx_file(
         tmp_path / "2x_Manga1ch.onnx",

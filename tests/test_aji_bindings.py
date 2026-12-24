@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from chaiNNer_mangajanai._aji_bindings import (
+from chaiNNer_libaji._aji_bindings import (
     AJI_IMAGE_API_VERSION,
     AJI_PROGRESS_FN,
     AjiBackend,
@@ -172,7 +172,7 @@ def test_discover_libaji_path_precedence(tmp_path: Path, monkeypatch: pytest.Mon
     assert discover_libaji_path(empty_dir) == (env_dir / lib_name).resolve()
 
 
-def test_discover_libaji_mangajanai_converter_gui_default_layout(
+def test_discover_libaji_libaji_converter_gui_default_layout(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     if sys.platform != "win32":
@@ -205,7 +205,7 @@ def test_discover_aji_stores_shared_and_local_runtime(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     if sys.platform != "win32":
-        pytest.skip("Windows-specific MangaJaNai store layout")
+        pytest.skip("Windows-specific libaji store layout")
 
     monkeypatch.delenv("AJI_STORE_DIR", raising=False)
     monkeypatch.delenv("AJI_HOME", raising=False)
@@ -325,7 +325,7 @@ def test_aji_library_load_closes_dll_dirs_on_failure(
 
     monkeypatch.setattr("os.add_dll_directory", fake_add_dll_dir)
     monkeypatch.setattr(
-        "chaiNNer_mangajanai._aji_bindings.discover_runtime_pack_dirs",
+        "chaiNNer_libaji._aji_bindings.discover_runtime_pack_dirs",
         lambda _p=None: [pack_dir],
     )
 

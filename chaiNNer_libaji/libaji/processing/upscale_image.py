@@ -9,15 +9,15 @@ from nodes.properties.inputs import BoolInput, ImageInput, NumberInput
 from nodes.properties.outputs import ImageOutput
 
 from ..._inputs import (
-    MangaJaNaiBackendDropdown,
-    MangaJaNaiKernelModeDropdown,
-    MangaJaNaiModelInput,
-    MangaJaNaiTilePresetDropdown,
+    LibajiBackendDropdown,
+    LibajiKernelModeDropdown,
+    LibajiModelInput,
+    LibajiTilePresetDropdown,
 )
 from ..._runtime import (
     BackendChoice,
     KernelMode,
-    MangaJaNaiModel,
+    LibajiModel,
     runtime_manager,
 )
 from ...settings import get_settings
@@ -26,31 +26,31 @@ from .. import processing_group
 if processing_group is not None:
 
     @processing_group.register(
-        schema_id="chainner:mangajanai:upscale_image",
+        schema_id="chainner:libaji:upscale_image",
         name="Upscale Image",
         description=(
-            "Upscales an image using a MangaJaNai (libaji) ONNX model. "
-            "Supports MangaJaNai's native custom CUDA kernels (such as HAT-L for "
+            "Upscales an image using a libaji ONNX model. "
+            "Supports libaji's native custom CUDA kernels (such as HAT-L for "
             "IllustrationJaNai_V3_detail on RTX 30/40/50 GPUs) as well as "
             "TensorRT, TensorRT-RTX, DirectML, and Vulkan backends."
         ),
         icon="MdAutoAwesome",
         inputs=[
             ImageInput().with_id(1),
-            MangaJaNaiModelInput().with_id(0),
-            MangaJaNaiBackendDropdown(include_default=True)
+            LibajiModelInput().with_id(0),
+            LibajiBackendDropdown(include_default=True)
             .with_id(3)
             .with_docs(
-                "Select the libaji execution backend or use the MangaJaNai package setting."
+                "Select the libaji execution backend or use the libaji package setting."
             ),
-            MangaJaNaiKernelModeDropdown(include_default=True)
+            LibajiKernelModeDropdown(include_default=True)
             .with_id(4)
             .with_docs(
                 "Auto lets libaji select native kernels or a backend engine and handle any "
                 "required compilation or cache reuse. 'Native Kernels Only' checks that "
                 "libaji activated native kernels after loading finishes."
             ),
-            MangaJaNaiTilePresetDropdown()
+            LibajiTilePresetDropdown()
             .with_id(5)
             .with_docs(
                 "Tile size in input pixels. The configured dimensions are passed directly "
@@ -115,7 +115,7 @@ if processing_group is not None:
     def upscale_image_node(
         context: NodeContext,
         img: np.ndarray,
-        model: MangaJaNaiModel,
+        model: LibajiModel,
         backend: str,
         kernel_mode: str,
         tile_preset: int,

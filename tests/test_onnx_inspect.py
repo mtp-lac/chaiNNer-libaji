@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from chaiNNer_mangajanai._onnx_inspect import (
+from chaiNNer_libaji._onnx_inspect import (
     _MAX_STRING_BYTES,
     OnnxInspectError,
     inspect_onnx_file,
@@ -293,3 +293,87 @@ def test_precision_hints() -> None:
     assert precision_hint("tensorrt_rtx", (8, 9), "RTX 4090", "bf16") is None
     assert "no bf16 support" in (precision_hint("tensorrt", (7, 5), "RTX 2080", "bf16") or "")
     assert "cannot run bf16" in (precision_hint("directml", None, "RX 7900", "bf16") or "")
+
+
+def test_large_unsimplified_dynamic_graph_exceeding_4mb_and_deep_chain(
+    tmp_path: Path,
+) -> None:
+    # Build a dynamic-shape DAT graph with >4.5 MiB of node/string protobuf metadata
+    # and a sequential 1,500-node trunk chain (exceeding default recursion limit 1000)
+    # where the deep branch is always listed first on Add nodes.
+    nodes: list[tuple[str, dict[str, int] | None, list[str], list[str]]] = []
+    prev = "input"
+    for i in range(1500):
+        nxt = f"/model/layers.{i // 100}/residual_group/blocks.{i % 100}/attn/trunk_tensor_{i:05d}"
+        nodes.append(("Add", {"axis": 0}, [prev, "input"], [nxt]))
+        prev = nxt
+
+    # Pad with additional dynamic-shape helper nodes so raw graph metadata exceeds 4.5 MiB
+    for i in range(22000):
+        a = f"/model/dynamic_window_partition/block_{i // 100}/Gather_input_a_{i:05d}"
+        b = f"/model/dynamic_window_partition/block_{i // 100}/Gather_input_b_{i:05d}"
+        out = f"/model/dynamic_window_partition/block_{i // 100}/Gather_output_{i:05d}"
+        nodes.append(("Gather", {"axis": 0}, [a, b], [out]))
+
+    nodes.append(("DepthToSpace", {"blocksize": 2}, [prev], ["d2s_mid"]))
+    nodes.append(("DepthToSpace", {"blocksize": 2}, ["d2s_mid"], ["output"]))
+
+    model_path = write_onnx_file(
+        tmp_path / "large_unsimplified_dat.onnx",
+        weights=[("before_RG.1.weight", [64, 3, 3, 3], 1, b"\x00" * 64)],
+        in_channels=3,
+        out_channels=3,
+        height=None,
+        width=None,
+        nodes=nodes,
+        opset=17,
+    )
+    assert model_path.stat().st_size > 4 * 1024 * 1024
+
+    meta = inspect_onnx_file(model_path)
+    assert meta.arch == "DAT"
+    assert meta.scale == 4
+    assert meta.precision == "fp32"
+    assert meta.opset == 17
+    assert meta.in_channels == 3
+    assert meta.out_channels == 3
+    assert meta.is_dynamic_spatial is True
+
+
+def test_metadata_budget_interns_duplicates_and_enforces_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import io
+
+    import chaiNNer_libaji._onnx_inspect as oi
+    from tests.onnx_builder import build_onnx_bytes
+
+    repeated_nodes = [
+        ("Add", {"unused_attribute_name_for_test": 1}, ["shared_tensor_a", "shared_tensor_b"], ["shared_tensor_c"])
+        for _ in range(20)
+    ]
+    raw = build_onnx_bytes(nodes=repeated_nodes, in_channels=3, out_channels=3)
+
+    pb = oi._PbReader(io.BytesIO(raw), len(raw))
+    acc = oi._GraphAccum()
+    while pb.pos < len(raw):
+        fn, w = pb.read_tag(len(raw))
+        if fn == oi._MODEL_GRAPH and w == oi._WIRE_LEN:
+            oi._read_graph(pb, pb.len_end(len(raw)), acc)
+        else:
+            pb.skip(w, len(raw), 0, fn)
+
+    assert len(acc.nodes) == 20
+    # Repeated op_type and tensor strings share interned str objects
+    assert acc.nodes[0].op_type is acc.nodes[1].op_type
+    assert acc.nodes[0].inputs[0] is acc.nodes[1].inputs[0]
+    assert acc.nodes[0].outputs[0] is acc.nodes[1].outputs[0]
+    # Discarded AttributeProto.name is not retained in the intern pool
+    assert b"unused_attribute_name_for_test" not in pb._intern
+
+    # Safety memory budget still rejects graphs that genuinely exceed the cap
+    monkeypatch.setattr(oi, "_MAX_METADATA_BYTES", 512)
+    capped_path = tmp_path / "capped.onnx"
+    capped_path.write_bytes(raw)
+    with pytest.raises(OnnxInspectError, match="ONNX metadata exceeds safety memory budget"):
+        inspect_onnx_file(capped_path)

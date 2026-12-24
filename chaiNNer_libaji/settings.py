@@ -14,7 +14,7 @@ if package is not None:
             label="Default Backend",
             key="backend",
             description=(
-                "Default inference backend for MangaJaNai (libaji). "
+                "Default inference backend for libaji. "
                 "Auto tries TensorRT-RTX, TensorRT, DirectML, and Vulkan."
             ),
             options=[
@@ -47,7 +47,7 @@ if package is not None:
             label="Default Kernel Mode",
             key="default_kernel_mode",
             description=(
-                "Controls whether MangaJaNai uses its custom native CUDA kernels "
+                "Controls whether libaji uses its custom native CUDA kernels "
                 "(e.g. HAT-L for IllustrationJaNai_V3_detail on RTX 30/40/50) or "
                 "builds a standard TensorRT engine."
             ),
@@ -66,33 +66,33 @@ if package is not None:
             key="engine_cache",
             description=(
                 "Directory for cached TensorRT engines and timing caches. "
-                "Leave disabled to reuse MangaJaNai's engine cache "
+                "Leave disabled to reuse libaji's engine cache "
                 "(%LOCALAPPDATA%\\the-database\\aji\\engines or "
                 "MangaJaNaiConverterGui\\runtime\\engines) when present, "
                 "or cache next to each ONNX model."
             ),
-            directory="mangajanai_engine_cache",
+            directory="libaji_engine_cache",
         )
     )
 
 
 @dataclass(frozen=True)
-class MangaJaNaiSettings:
+class LibajiSettings:
     backend: str
     gpu_index: int
     default_kernel_mode: str
     engine_cache: str | None
 
 
-def get_settings(context: NodeContext) -> MangaJaNaiSettings:
+def get_settings(context: NodeContext) -> LibajiSettings:
     settings = context.settings
 
     engine_cache = settings.get_cache_location("engine_cache")
     if engine_cache and not os.path.exists(engine_cache):
         os.makedirs(engine_cache, exist_ok=True)
-        logger.info("Created MangaJaNai engine cache at: %s", engine_cache)
+        logger.info("Created libaji engine cache at: %s", engine_cache)
 
-    return MangaJaNaiSettings(
+    return LibajiSettings(
         backend=settings.get_str("backend", "auto"),
         gpu_index=settings.get_int("gpu_index", 0, parse_str=True),
         default_kernel_mode=settings.get_str("default_kernel_mode", "auto"),

@@ -12,7 +12,7 @@ from typing import Any
 
 import numpy as np
 
-from chaiNNer_mangajanai._aji_bindings import (
+from chaiNNer_libaji._aji_bindings import (
     AJI_IMAGE_API_VERSION,
     AjiBackend,
     AjiImgBuffer,

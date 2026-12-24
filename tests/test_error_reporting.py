@@ -10,15 +10,15 @@ import numpy as np
 import pytest
 
 from api import Aborted, NodeContext, Progress
-from chaiNNer_mangajanai._aji_bindings import AjiImgCreateParams, AjiStatus
-from chaiNNer_mangajanai._runtime import (
+from chaiNNer_libaji._aji_bindings import AjiImgCreateParams, AjiStatus
+from chaiNNer_libaji._runtime import (
     AjiCancelledError,
     AjiError,
     AjiNativeKernelError,
     AjiOutOfMemoryError,
     BackendChoice,
     KernelMode,
-    MangaJaNaiSession,
+    LibajiSession,
     RuntimeManager,
     runtime_manager,
 )
@@ -33,7 +33,7 @@ def _only_context(raw: FakeAjiRaw) -> FakeContext:
 
 def _make_loaded_session(
     tmp_path: Path, model_name: str, **fake_kwargs: Any
-) -> tuple[RuntimeManager, MangaJaNaiSession, FakeAjiRaw]:
+) -> tuple[RuntimeManager, LibajiSession, FakeAjiRaw]:
     """Create a fake library and load one native-eligible model session."""
     model_path = write_onnx_file(tmp_path / f"{model_name}.onnx")
     lib, raw = make_fake_library(native_supported_models={model_name}, **fake_kwargs)
@@ -148,7 +148,7 @@ def test_inference_failure_generic_status_includes_callback_diagnostics(
     finally:
         mgr.shutdown_all()
     msg = str(exc.value)
-    assert "MangaJaNai upscale failed (status=" in msg
+    assert "libaji upscale failed (status=" in msg
     assert "invalid device pointer" in msg
     assert "libaji diagnostics:" in msg
     assert "tile upload failed: cudaMemcpyAsync returned 700" in msg
@@ -172,7 +172,7 @@ def test_oom_error_preserves_type_tile_hint_and_callback_diagnostics(
     finally:
         mgr.shutdown_all()
     msg = str(exc.value)
-    assert "Out of GPU/host memory during MangaJaNai inference" in msg
+    assert "Out of GPU/host memory during libaji inference" in msg
     assert "Try selecting a smaller tile size." in msg
     assert "out of GPU memory for tile buffers" in msg
     assert "libaji diagnostics:" in msg
@@ -372,15 +372,15 @@ def test_cancellation_semantics_not_rewritten_by_diagnostics(
     finally:
         mgr.shutdown_all()
     assert type(cancel_exc.value) is AjiCancelledError
-    assert str(cancel_exc.value) == "MangaJaNai upscale cancelled"
+    assert str(cancel_exc.value) == "libaji upscale cancelled"
 
 
 def test_upscale_image_node_rethrows_enriched_runtime_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import chaiNNer_mangajanai  # noqa: F401
-    from chaiNNer_mangajanai.mangajanai.io.load_model import load_model_node
-    from chaiNNer_mangajanai.mangajanai.processing.upscale_image import upscale_image_node
+    import chaiNNer_libaji  # noqa: F401
+    from chaiNNer_libaji.libaji.io.load_model import load_model_node
+    from chaiNNer_libaji.libaji.processing.upscale_image import upscale_image_node
 
     model_path = write_onnx_file(tmp_path / "4x_NodeDiag.onnx")
     lib, raw = make_fake_library(

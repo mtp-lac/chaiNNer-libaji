@@ -3,9 +3,9 @@ requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "chaiNNer-mangajanai"
+name = "chaiNNer-libaji"
 version = "0.1.0"
-description = "Custom chaiNNer node package for MangaJaNai (libaji) inference with custom TensorRT/CUDA native kernels"
+description = "Custom chaiNNer node package for libaji inference with custom TensorRT/CUDA native kernels"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [

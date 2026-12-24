@@ -4,11 +4,11 @@ import navi
 from api import BaseOutput, OutputKind
 from nodes.utils.format import format_channel_numbers
 
-from ._runtime import MangaJaNaiModel
+from ._runtime import LibajiModel
 
 
-class MangaJaNaiModelOutput(BaseOutput):
-    """Output for a loaded MangaJaNai model descriptor."""
+class LibajiModelOutput(BaseOutput):
+    """Output for a loaded libaji model descriptor."""
 
     def __init__(
         self,
@@ -19,16 +19,16 @@ class MangaJaNaiModelOutput(BaseOutput):
         effective_type = (
             model_type
             if model_type is not None
-            else navi.named("OnnxModel", {"subType": navi.literal("MangaJaNai")})
+            else navi.named("OnnxModel", {"subType": navi.literal("libaji")})
         )
         super().__init__(
             effective_type,
             label,
             kind=kind,
-            associated_type=MangaJaNaiModel,
+            associated_type=LibajiModel,
         )
 
-    def get_broadcast_data(self, value: MangaJaNaiModel) -> dict[str, list[str]]:
+    def get_broadcast_data(self, value: LibajiModel) -> dict[str, list[str]]:
         tags: list[str] = [
             value.arch,
             format_channel_numbers(value.in_channels, value.out_channels),
@@ -50,9 +50,9 @@ class MangaJaNaiModelOutput(BaseOutput):
             tags.append("Native Kernel")
         return {"tags": tags}
 
-    def get_broadcast_type(self, value: MangaJaNaiModel):
+    def get_broadcast_type(self, value: LibajiModel):
         fields: dict[str, navi.ExpressionJson] = {
-            "subType": navi.literal("MangaJaNai"),
+            "subType": navi.literal("libaji"),
             "arch": navi.literal(value.arch),
             "inputChannels": value.in_channels,
             "outputChannels": value.out_channels,

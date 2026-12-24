@@ -6,7 +6,7 @@ from api import NodeContext
 from nodes.properties.inputs import NumberInput, OnnxFileInput
 from nodes.properties.outputs import BoolOutput, NumberOutput, TextOutput
 
-from ..._inputs import MangaJaNaiBackendDropdown
+from ..._inputs import LibajiBackendDropdown
 from ..._runtime import BackendChoice, runtime_manager
 from ...settings import get_settings
 from .. import utility_group
@@ -16,17 +16,17 @@ _BYTES_PER_MIB = float(1024 * 1024)
 if utility_group is not None:
 
     @utility_group.register(
-        schema_id="chainner:mangajanai:probe_native_kernel",
+        schema_id="chainner:libaji:probe_native_kernel",
         name="Probe Native Kernel",
         description=(
             "Checks whether an ONNX model (such as IllustrationJaNai_V3_detail HAT-L) "
-            "lowers to MangaJaNai's native custom CUDA kernels at the given tile size "
+            "lowers to libaji's native custom CUDA kernels at the given tile size "
             "without building a TensorRT engine, and reports estimated VRAM usage."
         ),
         icon="MdMemory",
         inputs=[
             OnnxFileInput(primary_input=True).with_id(0),
-            MangaJaNaiBackendDropdown(include_default=True).with_id(1),
+            LibajiBackendDropdown(include_default=True).with_id(1),
             NumberInput(
                 "Tile Width",
                 min=64,

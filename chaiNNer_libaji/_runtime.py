@@ -1,4 +1,4 @@
-"""Runtime orchestration, native kernel control, and image conversion for MangaJaNai (libaji)."""
+"""Runtime orchestration, native kernel control, and image conversion for libaji."""
 
 from __future__ import annotations
 
@@ -55,7 +55,7 @@ from ._onnx_inspect import (
 try:
     from logger import logger as _chainner_logger
 except ImportError:  # pragma: no cover - standalone test fallback
-    _chainner_logger = logging.getLogger("chaiNNer_mangajanai")
+    _chainner_logger = logging.getLogger("chaiNNer_libaji")
 
 try:
     from api import Progress
@@ -175,7 +175,7 @@ class KernelMode(str, Enum):
 
 
 class AjiError(RuntimeError):
-    """Base error for MangaJaNai libaji failures."""
+    """Base error for libaji failures."""
 
 
 class AjiOutOfMemoryError(AjiError):
@@ -266,10 +266,10 @@ class ModelMetadata:
     fixed_height: int | None = None
 
 
-class MangaJaNaiModel:
+class LibajiModel:
     """Lightweight immutable ONNX model descriptor emitted by ``Load Model``."""
 
-    sub_type: str = "MangaJaNai"
+    sub_type: str = "libaji"
 
     def __init__(
         self,
@@ -323,8 +323,8 @@ class MangaJaNaiModel:
         )
 
 
-def load_model_descriptor(onnx_path: str | Path) -> MangaJaNaiModel:
-    """Inspect an ONNX file on disk and construct a ``MangaJaNaiModel`` descriptor."""
+def load_model_descriptor(onnx_path: str | Path) -> LibajiModel:
+    """Inspect an ONNX file on disk and construct a ``LibajiModel`` descriptor."""
     path = Path(onnx_path).resolve()
     if not path.is_file():
         raise FileNotFoundError(f"ONNX model file not found: {path}")
@@ -336,7 +336,7 @@ def load_model_descriptor(onnx_path: str | Path) -> MangaJaNaiModel:
     except OnnxInspectError as exc:
         raise AjiError(f"Invalid ONNX model '{path.name}': {exc}") from exc
 
-    return MangaJaNaiModel(
+    return LibajiModel(
         onnx_path=str(path),
         onnx_bytes=onnx_bytes,
         content_digest=content_digest,
@@ -489,7 +489,7 @@ def resolve_backend_and_device(
         ):
             raise AjiError(_too_old_message(too_old))
         raise AjiError(
-            "No usable MangaJaNai inference backend found ("
+            "No usable libaji inference backend found ("
             + "; ".join(errors)
             + ")."
         )
@@ -498,11 +498,11 @@ def resolve_backend_and_device(
     devs = enumerate_devices(lib, aji_be)
     if devs is None:
         raise AjiError(
-            f"MangaJaNai backend '{choice.value}' could not be loaded. "
+            f"libaji backend '{choice.value}' could not be loaded. "
             "Check that its runtime DLLs sit next to aji.dll."
         )
     if not devs:
-        raise AjiError(f"No GPUs reported for MangaJaNai backend '{choice.value}'.")
+        raise AjiError(f"No GPUs reported for libaji backend '{choice.value}'.")
 
     if gpu_index < 0 or gpu_index >= len(devs):
         raise AjiError(
@@ -554,7 +554,7 @@ class AjiContextHandle:
         self._capture_lock = threading.RLock()
         self._capture_buf: list[str] | None = None
         self._capture_diagnostics: deque[str] | None = None
-        self._models: weakref.WeakSet[MangaJaNaiSession] = weakref.WeakSet()
+        self._models: weakref.WeakSet[LibajiSession] = weakref.WeakSet()
         self._ptr: c_void_p | None = None
 
         self._log_cb = AJI_LOG_FN(self._on_log)
@@ -652,7 +652,7 @@ class AjiContextHandle:
                 break
         return detail
 
-    def register_model(self, model: MangaJaNaiSession) -> None:
+    def register_model(self, model: LibajiSession) -> None:
         with self._cond:
             self._models.add(model)
 
@@ -730,10 +730,10 @@ class AjiContextHandle:
             pass
 
 
-class MangaJaNaiSession:
-    """Loaded MangaJaNai (libaji) GPU execution session bound to an ``aji_img_model*``."""
+class LibajiSession:
+    """Loaded libaji GPU execution session bound to an ``aji_img_model*``."""
 
-    sub_type: str = "MangaJaNai"
+    sub_type: str = "libaji"
 
     def __init__(
         self,
@@ -779,7 +779,7 @@ class MangaJaNaiSession:
     def _borrow_ptr(self) -> Iterator[c_void_p]:
         with self._cond:
             if self._closing or self._ptr is None:
-                raise AjiError("MangaJaNai model handle has been released")
+                raise AjiError("libaji model handle has been released")
             self._active_ops += 1
             ptr = self._ptr
         try:
@@ -893,16 +893,16 @@ class MangaJaNaiSession:
         if rc == AjiStatus.CANCELLED:
             if progress is not None:
                 progress.check_aborted()
-            raise AjiCancelledError("MangaJaNai upscale cancelled")
+            raise AjiCancelledError("libaji upscale cancelled")
 
         if rc == AjiStatus.ERR_NO_MEM:
             raise AjiOutOfMemoryError(
-                "Out of GPU/host memory during MangaJaNai inference "
+                "Out of GPU/host memory during libaji inference "
                 f"({err_msg}). Try selecting a smaller tile size."
             )
 
         if rc != AjiStatus.OK:
-            raise AjiError(f"MangaJaNai upscale failed (status={rc}): {err_msg}")
+            raise AjiError(f"libaji upscale failed (status={rc}): {err_msg}")
 
         out_rgb_or_gray = out_u8[:, :, ::-1] if channels == 3 else out_u8
         return np.ascontiguousarray(out_rgb_or_gray.astype(np.float32) / 255.0)
@@ -948,9 +948,9 @@ class RuntimeManager:
         self._contexts: dict[
             tuple[str, int, int, str | None, str | None], AjiContextHandle
         ] = {}
-        self._models: OrderedDict[tuple[Any, ...], MangaJaNaiSession] = OrderedDict()
+        self._models: OrderedDict[tuple[Any, ...], LibajiSession] = OrderedDict()
         self._weak_models: weakref.WeakValueDictionary[
-            tuple[Any, ...], MangaJaNaiSession
+            tuple[Any, ...], LibajiSession
         ] = weakref.WeakValueDictionary()
         self._key_locks: dict[tuple[Any, ...], tuple[threading.Lock, int]] = {}
 
@@ -1023,7 +1023,7 @@ class RuntimeManager:
 
     def _lookup_cached_model_locked(
         self, cache_key: tuple[Any, ...]
-    ) -> MangaJaNaiSession | None:
+    ) -> LibajiSession | None:
         m = self._models.get(cache_key)
         if m is not None:
             if not m.is_closed:
@@ -1038,7 +1038,7 @@ class RuntimeManager:
         return None
 
     def _store_model_locked(
-        self, cache_key: tuple[Any, ...], model: MangaJaNaiSession
+        self, cache_key: tuple[Any, ...], model: LibajiSession
     ) -> None:
         self._models[cache_key] = model
         self._models.move_to_end(cache_key)
@@ -1118,7 +1118,10 @@ class RuntimeManager:
         if not path.is_file():
             raise FileNotFoundError(f"ONNX model file not found: {path}")
 
-        onnx_meta = inspect_onnx_file(path)
+        try:
+            onnx_meta = inspect_onnx_file(path)
+        except OnnxInspectError as exc:
+            raise AjiError(f"Invalid ONNX model '{path.name}': {exc}") from exc
         ctx = self.get_or_create_context(
             backend_choice=backend_choice,
             gpu_index=gpu_index,
@@ -1165,7 +1168,7 @@ class RuntimeManager:
         if rc == AjiStatus.OK:
             return NativeProbeResult(
                 supported=True,
-                reason=f"Model lowers to MangaJaNai native custom kernels at {eff_w}x{eff_h}.",
+                reason=f"Model lowers to libaji native custom kernels at {eff_w}x{eff_h}.",
                 backend=ctx.backend_choice,
                 device=ctx.device,
                 precision=onnx_meta.precision,
@@ -1185,7 +1188,7 @@ class RuntimeManager:
 
     def load_model(
         self,
-        model_or_path: MangaJaNaiModel | str | Path,
+        model_or_path: LibajiModel | str | Path,
         *,
         backend_choice: BackendChoice = BackendChoice.AUTO,
         gpu_index: int = 0,
@@ -1198,8 +1201,8 @@ class RuntimeManager:
         cache_dir: str | None = None,
         trtexec: str | None = None,
         progress: Progress | None = None,
-    ) -> MangaJaNaiSession:
-        if isinstance(model_or_path, MangaJaNaiModel):
+    ) -> LibajiSession:
+        if isinstance(model_or_path, LibajiModel):
             path = Path(model_or_path.onnx_path)
             if not path.is_file():
                 raise FileNotFoundError(f"ONNX model file not found: {path}")
@@ -1384,7 +1387,7 @@ class RuntimeManager:
                         fixed_height=onnx_meta.fixed_height,
                     )
 
-                    session = MangaJaNaiSession(
+                    session = LibajiSession(
                         ctx=ctx,
                         model_ptr=m_ptr,
                         metadata=metadata,

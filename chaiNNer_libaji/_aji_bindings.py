@@ -225,7 +225,7 @@ def _has_valid_manifest_runtime(manifest: dict[str, Any] | None) -> bool:
 
 
 def discover_aji_store_dirs(lib_path: Path | None = None) -> list[Path]:
-    """Return existing MangaJaNai / aji runtime store directories in precedence order.
+    """Return existing libaji / aji runtime store directories in precedence order.
 
     Precedence:
     1. ``AJI_STORE_DIR`` / ``AJI_HOME`` environment overrides
@@ -395,7 +395,7 @@ def discover_trtexec_path(lib_path: Path | None = None) -> Path | None:
 
 
 def discover_engine_cache_dir(lib_path: Path | None = None) -> Path | None:
-    """Return an existing MangaJaNai TensorRT engine cache directory if present.
+    """Return an existing libaji TensorRT engine cache directory if present.
 
     Checks ``<store>/engines/mangajanai-gui`` and ``<store>/engines`` inside
     ``%LOCALAPPDATA%\\the-database\\aji`` and
@@ -410,7 +410,7 @@ def discover_engine_cache_dir(lib_path: Path | None = None) -> Path | None:
 
 
 def discover_model_dirs(lib_path: Path | None = None) -> list[Path]:
-    """Return existing MangaJaNai ONNX model pack directories."""
+    """Return existing libaji ONNX model pack directories."""
     dirs: list[Path] = []
     manifest = _read_aji_runtime_json(lib_path)
     if manifest:
@@ -497,9 +497,9 @@ def discover_libaji_path(configured_dir: str | Path | None = None) -> Path:
 
     searched = ", ".join(str(c) for c in candidates[:8])
     raise AjiLibraryNotFoundError(
-        "Could not find MangaJaNai inference library (aji.dll / libaji.so). "
+        "Could not find libaji inference library (aji.dll / libaji.so). "
         "Install MangaJaNaiConverterGui (default: %LOCALAPPDATA%\\Programs\\MangaJaNaiConverterGui), "
-        "place the binaries in chaiNNer_mangajanai/bin/, or set AJI_LIB_DIR / AJI_LIB_PATH. "
+        "place the binaries in chaiNNer_libaji/bin/, or set AJI_LIB_DIR / AJI_LIB_PATH. "
         f"Searched: {searched}"
     )
 

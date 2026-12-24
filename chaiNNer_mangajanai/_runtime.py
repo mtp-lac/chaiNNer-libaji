@@ -497,7 +497,10 @@ def resolve_backend_and_device(
             return cand, aji_be, selected
 
         if too_old and all(
-            "below SM 7.5" in e or "unavailable" in e or "no devices" in e
+            "below SM 7.5" in e
+            or "below SM 8.0" in e
+            or "unavailable" in e
+            or "no devices" in e
             for e in errors
         ):
             raise AjiError(_too_old_message(too_old))

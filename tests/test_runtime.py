@@ -893,6 +893,23 @@ def test_cuda_backend_auto_order_and_sm_gate() -> None:
         resolve_backend_and_device(lib_old, BackendChoice.CUDA)
 
 
+def test_auto_reports_tensorrt_too_old_when_cuda_is_also_below_min() -> None:
+    # A pre-Turing GPU fails both TensorRT (SM 7.5) and CUDA (SM 8.0); the
+    # targeted TensorRT too-old message must still win over the generic list.
+    lib, _ = make_fake_library(
+        devices_by_backend={
+            int(AjiBackend.TENSORRT): [
+                FakeDevice(10, "NVIDIA GeForce GTX 1080", 8 << 30, 6, 1)
+            ],
+            int(AjiBackend.CUDA): [
+                FakeDevice(10, "NVIDIA GeForce GTX 1080", 8 << 30, 6, 1)
+            ],
+        }
+    )
+    with pytest.raises(AjiError, match=r"compute capability 7\.5\+"):
+        resolve_backend_and_device(lib, BackendChoice.AUTO)
+
+
 def test_cuda_backend_loads_native_and_rejects_trt_engine_only(
     tmp_path: Path,
 ) -> None:

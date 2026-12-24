@@ -3,9 +3,9 @@ from logger import logger
 from system import is_arm_mac
 
 package_description = (
-    "MangaJaNai integrates libaji (animejanai-inference) into chaiNNer to upscale "
+    "libaji (animejanai-inference) integrates into chaiNNer to upscale "
     "manga and illustrations using TensorRT, TensorRT-RTX, CUDA, DirectML, or Vulkan, "
-    "including MangaJaNai's native custom CUDA kernels for models such as "
+    "including its native custom CUDA kernels for models such as "
     "IllustrationJaNai_V3_detail (HAT-L 4x), DAT2, FDAT, ESRGAN, and SPAN."
 )
 
@@ -16,8 +16,8 @@ install_hint = (
 
 package = add_package(
     __file__,
-    id="chaiNNer_mangajanai",
-    name="MangaJaNai",
+    id="chaiNNer_libaji",
+    name="libaji",
     description=package_description,
     dependencies=[],
     icon="MdAutoAwesome",
@@ -25,11 +25,11 @@ package = add_package(
 )
 
 if not is_arm_mac:
-    mangajanai_category = package.add_category(
-        name="MangaJaNai",
+    libaji_category = package.add_category(
+        name="libaji",
         description=(
-            "Nodes for running MangaJaNai / IllustrationJaNai ONNX models via "
-            "libaji custom TensorRT/CUDA kernels and fallback backends."
+            "Nodes for running IllustrationJaNai and other ONNX models via "
+            "libaji's custom TensorRT/CUDA kernels and fallback backends."
         ),
         icon="MdAutoAwesome",
         color="#E53E3E",
@@ -38,5 +38,5 @@ if not is_arm_mac:
     logger.debug("Loaded package %s", package.name)
 else:
     package.disabled = True
-    package.disabled_reason = "MangaJaNai (libaji) is only supported on Windows and Linux."
-    mangajanai_category = None  # type: ignore
+    package.disabled_reason = "libaji is only supported on Windows and Linux."
+    libaji_category = None  # type: ignore

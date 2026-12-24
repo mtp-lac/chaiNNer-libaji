@@ -4,30 +4,30 @@ import navi
 from api import BaseInput
 from nodes.properties.inputs import DropDownInput
 
-from ._runtime import MangaJaNaiModel
+from ._runtime import LibajiModel
 
 
-class MangaJaNaiModelInput(BaseInput):
-    """Input for a loaded MangaJaNai (libaji) model."""
+class LibajiModelInput(BaseInput):
+    """Input for a loaded libaji model."""
 
     def __init__(
         self,
-        label: str = "MangaJaNai Model",
+        label: str = "libaji Model",
         input_type: navi.ExpressionJson | None = None,
     ):
-        base_type = navi.named("OnnxModel", {"subType": navi.literal("MangaJaNai")})
+        base_type = navi.named("OnnxModel", {"subType": navi.literal("libaji")})
         effective_type = (
             base_type if input_type is None else navi.intersect(input_type, base_type)
         )
         super().__init__(effective_type, label)
-        self.associated_type = MangaJaNaiModel
+        self.associated_type = LibajiModel
 
-    def enforce(self, value: object) -> MangaJaNaiModel:
-        assert isinstance(value, MangaJaNaiModel), "Expected a MangaJaNaiModel instance"
+    def enforce(self, value: object) -> LibajiModel:
+        assert isinstance(value, LibajiModel), "Expected a LibajiModel instance"
         return value
 
 
-def MangaJaNaiBackendDropdown(include_default: bool = True) -> DropDownInput[str]:
+def LibajiBackendDropdown(include_default: bool = True) -> DropDownInput[str]:
     options = []
     if include_default:
         options.append({"option": "Use Settings Default", "value": "default"})
@@ -50,7 +50,7 @@ def MangaJaNaiBackendDropdown(include_default: bool = True) -> DropDownInput[str
     )
 
 
-def MangaJaNaiKernelModeDropdown(include_default: bool = True) -> DropDownInput[str]:
+def LibajiKernelModeDropdown(include_default: bool = True) -> DropDownInput[str]:
     options = []
     if include_default:
         options.append({"option": "Use Settings Default", "value": "default"})
@@ -70,7 +70,7 @@ def MangaJaNaiKernelModeDropdown(include_default: bool = True) -> DropDownInput[
     )
 
 
-def MangaJaNaiTilePresetDropdown() -> DropDownInput[int]:
+def LibajiTilePresetDropdown() -> DropDownInput[int]:
     return DropDownInput(
         input_type="number",
         label="Tile Size",

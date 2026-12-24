@@ -1,4 +1,4 @@
-"""Minimal pure-Python ONNX protobuf inspector for MangaJaNai models.
+"""Minimal pure-Python ONNX protobuf inspector for libaji models.
 
 Reads ``ModelProto -> GraphProto -> initializer / input / output / node`` without
 requiring ``onnx`` or ``protobuf`` pip packages, seeking directly over weight
@@ -65,8 +65,8 @@ _MAX_VARINT_BYTES = 10
 _MAX_FIELD_NUMBER = (1 << 29) - 1
 _MAX_TENSOR_RANK = 32
 _MAX_TENSOR_ELEMENTS = 1 << 34
-_MAX_STRING_BYTES = 4096
-_MAX_METADATA_BYTES = 4 * 1024 * 1024
+_MAX_STRING_BYTES = 16384
+_MAX_METADATA_BYTES = 256 * 1024 * 1024
 
 _SCALE_FILENAME_RE = re.compile(r"(?:^|[_\-\s])(\d+)x(?:[_\-\s.]|$)", re.IGNORECASE)
 
@@ -220,6 +220,7 @@ class _PbReader:
         self._len = file_len
         self.pos = 0
         self.metadata_bytes = 0
+        self._intern: dict[bytes, str] = {}
 
     def charge_metadata(self, n: int) -> None:
         self.metadata_bytes += n
@@ -239,17 +240,28 @@ class _PbReader:
     def _read_byte(self, limit: int) -> int:
         return self._read_exact(1, limit)[0]
 
-    def read_string(self, limit: int, label: str) -> str:
+    def read_bytes_bounded(self, limit: int, label: str) -> bytes:
         str_end = self.len_end(limit)
         n = str_end - self.pos
         if n > _MAX_STRING_BYTES:
             raise OnnxInspectError(
                 f"Protobuf string {label} ({n} bytes) exceeds limit {_MAX_STRING_BYTES}"
             )
-        self.charge_metadata(n)
         raw = self._read_exact(n, str_end)
         _assert_exact_end(self, str_end, label)
-        return raw.decode("utf-8", errors="replace")
+        return raw
+
+    def read_string(self, limit: int, label: str, *, retain: bool = True) -> str:
+        raw = self.read_bytes_bounded(limit, label)
+        if not retain:
+            return raw.decode("utf-8", errors="replace")
+        cached = self._intern.get(raw)
+        if cached is not None:
+            return cached
+        self.charge_metadata(len(raw))
+        decoded = raw.decode("utf-8", errors="replace")
+        self._intern[raw] = decoded
+        return decoded
 
     def read_varint(self, limit: int) -> int:
         value = 0
@@ -330,7 +342,7 @@ def _read_opset_import(pb: _PbReader, end: int, depth: int) -> tuple[str, int]:
     while pb.pos < end:
         field_num, wire = pb.read_tag(end)
         if field_num == _OPSET_DOMAIN and wire == _WIRE_LEN:
-            domain = pb.read_string(end, "opset domain")
+            domain = pb.read_string(end, "opset domain", retain=False)
         elif field_num == _OPSET_VERSION and wire == _WIRE_VARINT:
             version = _decode_signed_int64(pb.read_varint(end))
         else:
@@ -339,21 +351,23 @@ def _read_opset_import(pb: _PbReader, end: int, depth: int) -> tuple[str, int]:
     return domain, version
 
 
-def _read_attribute(pb: _PbReader, end: int, depth: int) -> tuple[str | None, int | None]:
+def _read_attribute(pb: _PbReader, end: int, depth: int) -> tuple[bool, int | None]:
     if depth > _MAX_DEPTH:
         raise OnnxInspectError("Protobuf nesting exceeds maximum depth")
-    name: str | None = None
+    is_blocksize = False
     int_val: int | None = None
     while pb.pos < end:
         field_num, wire = pb.read_tag(end)
         if field_num == _ATTR_NAME and wire == _WIRE_LEN:
-            name = pb.read_string(end, "AttributeProto.name")
+            is_blocksize = (
+                pb.read_bytes_bounded(end, "AttributeProto.name") == b"blocksize"
+            )
         elif field_num == _ATTR_I and wire == _WIRE_VARINT:
             int_val = _decode_signed_int64(pb.read_varint(end))
         else:
             pb.skip(wire, end, depth + 1, field_num)
     _assert_exact_end(pb, end, "AttributeProto")
-    return name, int_val
+    return is_blocksize, int_val
 
 
 def _read_node(pb: _PbReader, end: int, depth: int) -> _NodeEdge:
@@ -373,8 +387,8 @@ def _read_node(pb: _PbReader, end: int, depth: int) -> _NodeEdge:
             op_type = pb.read_string(end, "NodeProto.op_type")
         elif field_num == _NODE_ATTR and wire == _WIRE_LEN:
             attr_end = pb.len_end(end)
-            attr_name, attr_i = _read_attribute(pb, attr_end, depth + 1)
-            if attr_name == "blocksize" and attr_i is not None:
+            is_blocksize, attr_i = _read_attribute(pb, attr_end, depth + 1)
+            if is_blocksize and attr_i is not None:
                 blocksize = attr_i
         else:
             pb.skip(wire, end, depth + 1, field_num)
@@ -555,7 +569,7 @@ def _read_graph(pb: _PbReader, end: int, acc: _GraphAccum) -> None:
             edge = _read_node(pb, node_end, depth=1)
             if edge.op_type:
                 acc.op_types.add(edge.op_type)
-            pb.charge_metadata(32)
+            pb.charge_metadata(32 + 8 * (len(edge.inputs) + len(edge.outputs)))
             acc.nodes.append(edge)
         elif field_num == _GRAPH_INITIALIZER and wire == _WIRE_LEN:
             tensor_end = pb.len_end(end)
@@ -570,9 +584,11 @@ def _read_graph(pb: _PbReader, end: int, acc: _GraphAccum) -> None:
                 acc.bf16 += count
         elif field_num == _GRAPH_INPUT and wire == _WIRE_LEN:
             vi_end = pb.len_end(end)
+            pb.charge_metadata(32)
             acc.inputs.append(_read_value_info(pb, vi_end, depth=1))
         elif field_num == _GRAPH_OUTPUT and wire == _WIRE_LEN:
             vo_end = pb.len_end(end)
+            pb.charge_metadata(32)
             acc.outputs.append(_read_value_info(pb, vo_end, depth=1))
         else:
             pb.skip(wire, end, depth=1, start_field=field_num)
@@ -585,7 +601,7 @@ def detect_architecture(
     op_types: set[str],
     filename_hint: str | None = None,
 ) -> str:
-    """Identify the MangaJaNai/Spandrel architecture from graph initializers, then filename."""
+    """Identify the libaji/Spandrel architecture from graph initializers, then filename."""
     for arch_name, pattern in _GRAPH_ARCH_RULES:
         for init_name in initializer_names:
             if init_name and pattern.search(init_name):
@@ -621,47 +637,51 @@ def _infer_connected_d2s_scale(
     if output_name not in producer_by_tensor:
         return None
 
-    memo: dict[str, set[int]] = {}
+    memo: dict[str, set[int]] = {input_name: {1}}
     visiting: set[str] = set()
+    stack: list[tuple[str, bool]] = [(output_name, False)]
 
-    def _trace(tensor_name: str) -> set[int]:
-        if tensor_name == input_name:
-            return {1}
-        if tensor_name in memo:
-            return memo[tensor_name]
-        if tensor_name in visiting:
-            return set()
-        edge = producer_by_tensor.get(tensor_name)
-        if edge is None or edge.op_type in _UNKNOWN_SCALE_OPS:
-            return set()
-
-        visiting.add(tensor_name)
-        upstream: set[int] = set()
-        for inp in edge.inputs:
-            if inp:
-                upstream.update(_trace(inp))
-        visiting.remove(tensor_name)
-
-        if not upstream:
-            memo[tensor_name] = set()
-            return set()
-
-        factor = 1
-        if edge.op_type == "DepthToSpace":
-            if edge.blocksize is None or edge.blocksize <= 0:
+    while stack:
+        tensor_name, post = stack.pop()
+        if not post:
+            if tensor_name in memo or tensor_name in visiting:
+                continue
+            edge = producer_by_tensor.get(tensor_name)
+            if edge is None or edge.op_type in _UNKNOWN_SCALE_OPS:
                 memo[tensor_name] = set()
-                return set()
-            factor = edge.blocksize
+                continue
+            visiting.add(tensor_name)
+            stack.append((tensor_name, True))
+            for inp in reversed(edge.inputs):
+                if inp and inp not in memo and inp not in visiting:
+                    stack.append((inp, False))
+        else:
+            visiting.discard(tensor_name)
+            edge = producer_by_tensor[tensor_name]
+            upstream: set[int] = set()
+            for inp in edge.inputs:
+                if inp and inp not in visiting:
+                    upstream.update(memo.get(inp, ()))
 
-        result: set[int] = set()
-        for s in upstream:
-            prod = s * factor
-            if 1 <= prod <= 32:
-                result.add(prod)
-        memo[tensor_name] = result
-        return result
+            if not upstream:
+                memo[tensor_name] = set()
+                continue
 
-    scales = _trace(output_name)
+            factor = 1
+            if edge.op_type == "DepthToSpace":
+                if edge.blocksize is None or edge.blocksize <= 0:
+                    memo[tensor_name] = set()
+                    continue
+                factor = edge.blocksize
+
+            result: set[int] = set()
+            for s in upstream:
+                prod = s * factor
+                if 1 <= prod <= 32:
+                    result.add(prod)
+            memo[tensor_name] = result
+
+    scales = memo.get(output_name, set())
     if len(scales) != 1:
         return None
     val = next(iter(scales))

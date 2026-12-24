@@ -32,17 +32,17 @@ def test_install_idempotent_and_uninstall_source_checkout(tmp_path: Path) -> Non
     assert (src / "server.py.bak").is_file()
 
     server_text = (src / "server.py").read_text(encoding="utf-8")
-    assert server_text.count('importlib.import_module("packages.chaiNNer_mangajanai")') == 1
+    assert server_text.count('importlib.import_module("packages.chaiNNer_libaji")') == 1
 
     # Re-install must stay idempotent
     install_package(chainner_root)
     server_text_2 = (src / "server.py").read_text(encoding="utf-8")
-    assert server_text_2.count('importlib.import_module("packages.chaiNNer_mangajanai")') == 1
+    assert server_text_2.count('importlib.import_module("packages.chaiNNer_libaji")') == 1
 
     # Uninstall cleanly removes files and import line
     assert uninstall_package(chainner_root) is True
     assert not dest.exists()
-    assert "chaiNNer_mangajanai" not in (src / "server.py").read_text(encoding="utf-8")
+    assert "chaiNNer_libaji" not in (src / "server.py").read_text(encoding="utf-8")
 
 
 def test_install_and_uninstall_packaged_electron(tmp_path: Path) -> None:
@@ -51,7 +51,7 @@ def test_install_and_uninstall_packaged_electron(tmp_path: Path) -> None:
 
     dest = install_package(chainner_root)
     assert dest == (src / "packages" / PACKAGE_NAME).resolve()
-    assert (dest / "mangajanai" / "io" / "load_model.py").is_file()
+    assert (dest / "libaji" / "io" / "load_model.py").is_file()
     assert uninstall_package(chainner_root) is True
     assert not dest.exists()
 
@@ -78,7 +78,7 @@ def test_install_rejects_self_or_contained_source_without_deleting(tmp_path: Pat
 def test_uninstall_rejects_shared_statement_without_deleting_package(tmp_path: Path) -> None:
     chainner_root = tmp_path / "chaiNNer"
     src = _make_mock_chainner(chainner_root, packaged=False)
-    shared = '    importlib.import_module("packages.chaiNNer_mangajanai"); keep()\n'
+    shared = '    importlib.import_module("packages.chaiNNer_libaji"); keep()\n'
     (src / "server.py").write_text(_SAMPLE_SERVER + shared, encoding="utf-8")
     pkg_dir = src / "packages" / PACKAGE_NAME
     pkg_dir.mkdir()
@@ -110,22 +110,22 @@ def test_install_preserves_crlf_and_multiline_anchor_and_uninstall_multiline(tmp
     assert b"\r\n" in patched_bytes
     assert b"\r\n" not in patched_bytes.replace(b"\r\n", b"")
     patched_text = patched_bytes.decode("utf-8")
-    assert '    importlib.import_module("packages.chaiNNer_mangajanai")\r\n' in patched_text
+    assert '    importlib.import_module("packages.chaiNNer_libaji")\r\n' in patched_text
     # Ensure valid Python syntax
     import ast
     ast.parse(patched_text)
 
-    # Also test multiline MangaJaNai import uninstall
+    # Also test multiline libaji import uninstall
     multiline_mj = (
         "async def import_packages(config):\r\n"
         "    importlib.import_module(\r\n"
-        '        "packages.chaiNNer_mangajanai"\r\n'
+        '        "packages.chaiNNer_libaji"\r\n'
         "    )\r\n"
         '    logger.info("Loading Nodes...")\r\n'
     )
     server_py.write_bytes(multiline_mj.encode("utf-8"))
     assert uninstall_package(chainner_root) is True
-    assert "chaiNNer_mangajanai" not in server_py.read_bytes().decode("utf-8")
+    assert "chaiNNer_libaji" not in server_py.read_bytes().decode("utf-8")
 
 
 def test_staging_failure_preserves_existing_installation(
@@ -153,7 +153,7 @@ def test_install_ignores_string_and_helper_imports_ast_scoped(tmp_path: Path) ->
     src = _make_mock_chainner(chainner_root, packaged=False)
     tricky_server = (
         'DOC = """\n'
-        'importlib.import_module("packages.chaiNNer_mangajanai")\n'
+        'importlib.import_module("packages.chaiNNer_libaji")\n'
         '"""\n'
         'def other_helper():\n'
         '    importlib.import_module("packages.chaiNNer_standard")\n'
@@ -165,7 +165,7 @@ def test_install_ignores_string_and_helper_imports_ast_scoped(tmp_path: Path) ->
     install_package(chainner_root)
     patched = (src / "server.py").read_text(encoding="utf-8")
     # Real import_packages() still got patched; docstring untouched
-    assert patched.count('importlib.import_module("packages.chaiNNer_mangajanai")') == 2
+    assert patched.count('importlib.import_module("packages.chaiNNer_libaji")') == 2
 
     uninstall_package(chainner_root)
     reverted = (src / "server.py").read_text(encoding="utf-8")
@@ -204,3 +204,41 @@ def test_install_rollback_retains_backup_if_restore_fails(
     bak_dirs = list((src / "packages").glob(f".{PACKAGE_NAME}.bak.*"))
     assert len(bak_dirs) == 1
     assert (bak_dirs[0] / PACKAGE_NAME / "sentinel.txt").read_text(encoding="utf-8") == "previous"
+
+
+def test_install_migrates_legacy_mangajanai_installation(tmp_path: Path) -> None:
+    chainner_root = tmp_path / "chaiNNer"
+    src = _make_mock_chainner(chainner_root, packaged=False)
+    legacy_import = '    importlib.import_module("packages.chaiNNer_mangajanai")\n'
+    (src / "server.py").write_text(_SAMPLE_SERVER + legacy_import, encoding="utf-8")
+    legacy_dir = src / "packages" / "chaiNNer_mangajanai"
+    legacy_dir.mkdir()
+    (legacy_dir / "sentinel.txt").write_text("legacy", encoding="utf-8")
+
+    dest = install_package(chainner_root)
+
+    assert (dest / "__init__.py").is_file()
+    assert not legacy_dir.exists()
+    server_text = (src / "server.py").read_text(encoding="utf-8")
+    assert "chaiNNer_mangajanai" not in server_text
+    assert server_text.count('importlib.import_module("packages.chaiNNer_libaji")') == 1
+    # Original (legacy) server.py preserved as backup
+    assert "chaiNNer_mangajanai" in (src / "server.py.bak").read_text(encoding="utf-8")
+
+
+def test_uninstall_removes_legacy_mangajanai_installation(tmp_path: Path) -> None:
+    chainner_root = tmp_path / "chaiNNer"
+    src = _make_mock_chainner(chainner_root, packaged=False)
+    legacy_import = (
+        "    importlib.import_module(\n"
+        '        "packages.chaiNNer_mangajanai"\n'
+        "    )\n"
+    )
+    (src / "server.py").write_text(_SAMPLE_SERVER + legacy_import, encoding="utf-8")
+    legacy_dir = src / "packages" / "chaiNNer_mangajanai"
+    legacy_dir.mkdir()
+    (legacy_dir / "sentinel.txt").write_text("legacy", encoding="utf-8")
+
+    assert uninstall_package(chainner_root) is True
+    assert not legacy_dir.exists()
+    assert "chaiNNer_mangajanai" not in (src / "server.py").read_text(encoding="utf-8")

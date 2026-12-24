@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from nodes.properties.outputs import BoolOutput, NumberOutput, TextOutput
 
-from ..._inputs import MangaJaNaiModelInput
-from ..._runtime import MangaJaNaiModel
+from ..._inputs import LibajiModelInput
+from ..._runtime import LibajiModel
 from .. import utility_group
 
 _BYTES_PER_MIB = float(1024 * 1024)
@@ -11,15 +11,15 @@ _BYTES_PER_MIB = float(1024 * 1024)
 if utility_group is not None:
 
     @utility_group.register(
-        schema_id="chainner:mangajanai:get_model_info",
+        schema_id="chainner:libaji:get_model_info",
         name="Get Model Info",
         description=(
-            "Inspects a loaded MangaJaNai ONNX model's scale (0 when unknown), "
+            "Inspects a loaded libaji ONNX model's scale (0 when unknown), "
             "channels, architecture, precision, opset, spatial shape mode, "
             "native custom-kernel eligibility, and file size."
         ),
         icon="MdInfo",
-        inputs=[MangaJaNaiModelInput()],
+        inputs=[LibajiModelInput()],
         outputs=[
             NumberOutput("Scale", output_type="0 | Input0.scaleWidth").with_id(0),
             NumberOutput("Input Channels", output_type="Input0.inputChannels").with_id(1),
@@ -33,7 +33,7 @@ if utility_group is not None:
         ],
     )
     def get_model_info_node(
-        model: MangaJaNaiModel,
+        model: LibajiModel,
     ) -> tuple[int, int, int, str, str, int, bool, bool, float]:
         size_mb = round(model.file_size_bytes / _BYTES_PER_MIB, 2)
         return (

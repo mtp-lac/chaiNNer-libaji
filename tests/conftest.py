@@ -710,7 +710,7 @@ _install_chainner_shims()
 
 @pytest.fixture(autouse=True)
 def _reset_runtime_manager():
-    from chaiNNer_mangajanai._runtime import runtime_manager
+    from chaiNNer_libaji._runtime import runtime_manager
 
     yield
     runtime_manager.shutdown_all()

@@ -10,8 +10,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from chaiNNer_mangajanai._aji_bindings import AjiBackend, AjiStatus
-from chaiNNer_mangajanai._runtime import (
+from chaiNNer_libaji._aji_bindings import AjiBackend, AjiStatus
+from chaiNNer_libaji._runtime import (
     AjiError,
     AjiNativeKernelError,
     AjiOutOfMemoryError,
@@ -818,17 +818,17 @@ def test_production_discovery_caches_defaults_until_shutdown(
 
     current_cache = [engines_v1]
     monkeypatch.setattr(
-        "chaiNNer_mangajanai._runtime.discover_libaji_path", lambda _c=None: fake_dll
+        "chaiNNer_libaji._runtime.discover_libaji_path", lambda _c=None: fake_dll
     )
     monkeypatch.setattr(
-        "chaiNNer_mangajanai._runtime.AjiLibrary.load", lambda _p: lib
+        "chaiNNer_libaji._runtime.AjiLibrary.load", lambda _p: lib
     )
     monkeypatch.setattr(
-        "chaiNNer_mangajanai._runtime.discover_engine_cache_dir",
+        "chaiNNer_libaji._runtime.discover_engine_cache_dir",
         lambda _p=None: current_cache[0],
     )
     monkeypatch.setattr(
-        "chaiNNer_mangajanai._runtime.discover_trtexec_path",
+        "chaiNNer_libaji._runtime.discover_trtexec_path",
         lambda _p=None: trtexec_p,
     )
 
@@ -943,3 +943,44 @@ def test_cuda_backend_loads_native_and_rejects_trt_engine_only(
 
     mgr.shutdown_all()
     assert raw.destroyed_before_models_released is False
+
+
+def test_load_model_descriptor_large_metadata_and_probe_invalid_onnx(
+    tmp_path: Path,
+) -> None:
+    nodes = [
+        (
+            "Gather",
+            {"axis": 0},
+            [
+                f"/model/dynamic_window_partition/block_{i // 100}/Gather_input_a_{i:05d}",
+                f"/model/dynamic_window_partition/block_{i // 100}/Gather_input_b_{i:05d}",
+            ],
+            [f"/model/dynamic_window_partition/block_{i // 100}/Gather_output_{i:05d}"],
+        )
+        for i in range(25000)
+    ]
+    nodes.append(("DepthToSpace", {"blocksize": 4}, ["input"], ["output"]))
+
+    large_path = write_onnx_file(
+        tmp_path / "large_meta.onnx",
+        weights=[("before_RG.1.weight", [64, 3, 3, 3], 1, b"\x00" * 64)],
+        in_channels=3,
+        out_channels=3,
+        nodes=nodes,
+        opset=17,
+    )
+    assert large_path.stat().st_size > 4 * 1024 * 1024
+
+    desc = load_model_descriptor(large_path)
+    assert desc.arch == "DAT"
+    assert desc.scale == 4
+    assert desc.precision == "fp32"
+    assert desc.opset == 17
+
+    bad_path = tmp_path / "corrupt.onnx"
+    bad_path.write_bytes(b"\x08\x96\x01")
+    lib, _ = make_fake_library()
+    mgr = RuntimeManager(library_loader=lambda _d: lib)
+    with pytest.raises(AjiError, match="Invalid ONNX model 'corrupt.onnx'"):
+        mgr.probe_native_kernel(bad_path, backend_choice=BackendChoice.TENSORRT)

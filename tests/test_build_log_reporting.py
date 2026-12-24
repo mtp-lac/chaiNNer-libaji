@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from chaiNNer_mangajanai._runtime import AjiError, BackendChoice, RuntimeManager
+from chaiNNer_libaji._runtime import AjiError, BackendChoice, RuntimeManager
 from tests.fake_aji import make_fake_library
 from tests.onnx_builder import write_onnx_file
 

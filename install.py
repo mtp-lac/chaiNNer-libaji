@@ -1,4 +1,4 @@
-"""Installer for the chaiNNer_mangajanai custom node package."""
+"""Installer for the chaiNNer_libaji custom node package."""
 
 from __future__ import annotations
 
@@ -10,8 +10,13 @@ import sys
 import tempfile
 from pathlib import Path
 
-PACKAGE_NAME = "chaiNNer_mangajanai"
+PACKAGE_NAME = "chaiNNer_libaji"
 TARGET_MODULE = f"packages.{PACKAGE_NAME}"
+
+# Pre-rename package name. Installs/uninstalls migrate or remove a legacy
+# chaiNNer_mangajanai installation so the old nodes do not linger alongside libaji.
+LEGACY_PACKAGE_NAME = "chaiNNer_mangajanai"
+LEGACY_TARGET_MODULE = f"packages.{LEGACY_PACKAGE_NAME}"
 
 
 def resolve_backend_src(chainner_dir: Path) -> Path:
@@ -109,8 +114,18 @@ def _is_standalone_span(
 
 def _inspect_import_packages(
     text: str,
-) -> tuple[list[tuple[int, int]], list[tuple[int, int]], list[tuple[int, int]]]:
-    """Inspect ``import_packages`` and return anchor, standalone target, and shared target spans."""
+) -> tuple[
+    list[tuple[int, int]],
+    list[tuple[int, int]],
+    list[tuple[int, int]],
+    list[tuple[int, int]],
+    list[tuple[int, int]],
+]:
+    """Inspect ``import_packages``.
+
+    Return anchor spans plus standalone/shared spans for the libaji target
+    import and for the legacy pre-rename (chaiNNer_mangajanai) import.
+    """
     try:
         tree = ast.parse(text)
     except SyntaxError as exc:
@@ -133,8 +148,10 @@ def _inspect_import_packages(
     ignored_parents = {id(import_fn)}
 
     anchors: list[tuple[int, int]] = []
-    mangajanai_standalone: list[tuple[int, int]] = []
-    mangajanai_shared: list[tuple[int, int]] = []
+    libaji_standalone: list[tuple[int, int]] = []
+    libaji_shared: list[tuple[int, int]] = []
+    legacy_standalone: list[tuple[int, int]] = []
+    legacy_shared: list[tuple[int, int]] = []
 
     for stmt in import_fn.body:
         mod = _is_package_import_stmt(stmt)
@@ -145,66 +162,45 @@ def _inspect_import_packages(
         anchors.append((s_ln, e_ln))
         if mod == TARGET_MODULE:
             if _is_standalone_span(stmt, lines_no_eol, all_stmts, ignored_parents):
-                mangajanai_standalone.append((s_ln, e_ln))
+                libaji_standalone.append((s_ln, e_ln))
             else:
-                mangajanai_shared.append((s_ln, e_ln))
+                libaji_shared.append((s_ln, e_ln))
+        elif mod == LEGACY_TARGET_MODULE:
+            if _is_standalone_span(stmt, lines_no_eol, all_stmts, ignored_parents):
+                legacy_standalone.append((s_ln, e_ln))
+            else:
+                legacy_shared.append((s_ln, e_ln))
 
-    return anchors, mangajanai_standalone, mangajanai_shared
+    return anchors, libaji_standalone, libaji_shared, legacy_standalone, legacy_shared
 
 
 def validate_server_py_patchable(server_py: Path) -> None:
     """Verify ``server.py`` has ``import_packages()`` with package imports or existing patch."""
     raw_text = server_py.read_bytes().decode("utf-8")
-    anchors, standalone, shared = _inspect_import_packages(raw_text)
-    if anchors or standalone or shared:
+    anchors, standalone, shared, legacy_standalone, legacy_shared = (
+        _inspect_import_packages(raw_text)
+    )
+    if anchors or standalone or shared or legacy_standalone or legacy_shared:
         return
     raise RuntimeError(
         f"Could not locate package imports inside import_packages() in {server_py}"
     )
 
 
-def patch_server_py(server_py: Path, *, uninstall: bool = False) -> bool:
-    """Atomically and idempotently add or remove ``packages.chaiNNer_mangajanai`` in ``import_packages()``."""
-    raw_bytes = server_py.read_bytes()
-    raw_text = raw_bytes.decode("utf-8")
-    anchors, mangajanai_standalone, mangajanai_shared = _inspect_import_packages(
-        raw_text
+def _strip_import_spans(text: str, spans: list[tuple[int, int]]) -> str:
+    """Return ``text`` with the given 1-based inclusive line spans removed."""
+    lines = text.splitlines(keepends=True)
+    remove_lines: set[int] = set()
+    for s_ln, e_ln in spans:
+        remove_lines.update(range(s_ln, e_ln + 1))
+    return "".join(
+        line for idx, line in enumerate(lines, start=1) if idx not in remove_lines
     )
 
-    if uninstall:
-        if mangajanai_shared:
-            lines_desc = ", ".join(str(s) for s, _ in mangajanai_shared)
-            raise RuntimeError(
-                f"Cannot automatically uninstall non-standalone {TARGET_MODULE} import "
-                f"on line(s) {lines_desc} of {server_py}; remove it manually first."
-            )
-        if not mangajanai_standalone:
-            return False
 
-        lines = raw_text.splitlines(keepends=True)
-        remove_lines: set[int] = set()
-        for s_ln, e_ln in mangajanai_standalone:
-            remove_lines.update(range(s_ln, e_ln + 1))
-
-        new_text = "".join(
-            line for idx, line in enumerate(lines, start=1) if idx not in remove_lines
-        )
-        _, rem_standalone, rem_shared = _inspect_import_packages(new_text)
-        if rem_standalone or rem_shared:
-            raise RuntimeError(f"Uninstall validation failed for {server_py}")
-
-        _atomic_write_bytes(server_py, new_text.encode("utf-8"))
-        return True
-
-    if mangajanai_standalone or mangajanai_shared:
-        return False
-
-    if not anchors:
-        raise RuntimeError(
-            f"Could not locate package imports inside import_packages() in {server_py}"
-        )
-
-    lines = raw_text.splitlines(keepends=True)
+def _insert_target_import(text: str, anchors: list[tuple[int, int]]) -> str:
+    """Return ``text`` with the libaji package import added after the last anchor."""
+    lines = text.splitlines(keepends=True)
     start_ln, end_ln = anchors[-1]
     start_line = lines[start_ln - 1]
     end_idx = end_ln - 1
@@ -216,25 +212,97 @@ def patch_server_py(server_py: Path, *, uninstall: bool = False) -> bool:
     elif end_line.endswith("\n"):
         newline = "\n"
     else:
-        newline = "\r\n" if "\r\n" in raw_text else "\n"
+        newline = "\r\n" if "\r\n" in text else "\n"
         lines[end_idx] = end_line + newline
 
     insert_line = f'{indent}importlib.import_module("{TARGET_MODULE}"){newline}'
     lines.insert(end_idx + 1, insert_line)
-    new_text = "".join(lines)
+    return "".join(lines)
+
+
+def _write_patched_server_py(server_py: Path, raw_bytes: bytes, new_text: str) -> None:
+    backup = server_py.with_suffix(".py.bak")
+    if not backup.exists():
+        _atomic_write_bytes(backup, raw_bytes)
+    _atomic_write_bytes(server_py, new_text.encode("utf-8"))
+
+
+def patch_server_py(server_py: Path, *, uninstall: bool = False) -> bool:
+    """Atomically and idempotently add or remove ``packages.chaiNNer_libaji`` in ``import_packages()``.
+
+    Installing also migrates a legacy pre-rename ``chaiNNer_mangajanai``
+    import (removing it), and uninstalling removes both imports.
+    """
+    raw_bytes = server_py.read_bytes()
+    raw_text = raw_bytes.decode("utf-8")
+    anchors, libaji_standalone, libaji_shared, legacy_standalone, legacy_shared = (
+        _inspect_import_packages(raw_text)
+    )
+
+    if uninstall:
+        for module, shared in (
+            (TARGET_MODULE, libaji_shared),
+            (LEGACY_TARGET_MODULE, legacy_shared),
+        ):
+            if shared:
+                lines_desc = ", ".join(str(s) for s, _ in shared)
+                raise RuntimeError(
+                    f"Cannot automatically uninstall non-standalone {module} import "
+                    f"on line(s) {lines_desc} of {server_py}; remove it manually first."
+                )
+        if not libaji_standalone and not legacy_standalone:
+            return False
+
+        new_text = _strip_import_spans(
+            raw_text, libaji_standalone + legacy_standalone
+        )
+        _, rem_standalone, rem_shared, rem_legacy, rem_legacy_shared = (
+            _inspect_import_packages(new_text)
+        )
+        if rem_standalone or rem_shared or rem_legacy or rem_legacy_shared:
+            raise RuntimeError(f"Uninstall validation failed for {server_py}")
+
+        _atomic_write_bytes(server_py, new_text.encode("utf-8"))
+        return True
+
+    if legacy_shared:
+        lines_desc = ", ".join(str(s) for s, _ in legacy_shared)
+        raise RuntimeError(
+            f"Cannot automatically migrate non-standalone {LEGACY_TARGET_MODULE} import "
+            f"on line(s) {lines_desc} of {server_py}; remove it manually first."
+        )
+
+    working_text = raw_text
+    if legacy_standalone:
+        working_text = _strip_import_spans(raw_text, legacy_standalone)
+        anchors, libaji_standalone, libaji_shared, _, _ = _inspect_import_packages(
+            working_text
+        )
+    elif libaji_standalone or libaji_shared:
+        return False
+
+    if libaji_standalone or libaji_shared:
+        # Legacy import stripped above; libaji import was already present.
+        _write_patched_server_py(server_py, raw_bytes, working_text)
+        return True
+
+    if not anchors:
+        raise RuntimeError(
+            f"Could not locate package imports inside import_packages() in {server_py}"
+        )
+
+    new_text = _insert_target_import(working_text, anchors)
 
     # Validate syntax and verify TARGET_MODULE sits inside import_packages() before writing
-    _, new_standalone, new_shared = _inspect_import_packages(new_text)
-    if not (new_standalone or new_shared):
+    _, new_standalone, new_shared, new_legacy, new_legacy_shared = (
+        _inspect_import_packages(new_text)
+    )
+    if not (new_standalone or new_shared) or new_legacy or new_legacy_shared:
         raise RuntimeError(
             f"Patched server.py failed AST verification for import_packages() in {server_py}"
         )
 
-    backup = server_py.with_suffix(".py.bak")
-    if not backup.exists():
-        _atomic_write_bytes(backup, raw_bytes)
-
-    _atomic_write_bytes(server_py, new_text.encode("utf-8"))
+    _write_patched_server_py(server_py, raw_bytes, new_text)
     return True
 
 
@@ -243,6 +311,17 @@ def _remove_target(target: Path) -> None:
         target.unlink()
     elif target.is_dir():
         shutil.rmtree(target)
+
+
+def _remove_legacy_package(dest_parent: Path, source_pkg: Path | None = None) -> bool:
+    """Remove a legacy pre-rename ``chaiNNer_mangajanai`` package dir if present."""
+    legacy_dest = dest_parent / LEGACY_PACKAGE_NAME
+    if not (legacy_dest.exists() or legacy_dest.is_symlink()):
+        return False
+    if source_pkg is not None and legacy_dest.resolve() == source_pkg:
+        return False
+    _remove_target(legacy_dest)
+    return True
 
 
 def _assert_disjoint_paths(src: Path, dest: Path) -> None:
@@ -259,7 +338,7 @@ def install_package(
     source_pkg: Path | None = None,
     symlink: bool = False,
 ) -> Path:
-    """Install ``chaiNNer_mangajanai`` into chaiNNer and patch ``server.py`` safely."""
+    """Install ``chaiNNer_libaji`` into chaiNNer and patch ``server.py`` safely."""
     pkg_src = (
         source_pkg.resolve()
         if source_pkg is not None
@@ -339,6 +418,13 @@ def install_package(
     else:
         if bak_root is not None and bak_root.exists():
             _remove_target(bak_root)
+        try:
+            # Migrate a legacy pre-rename install: its server.py import was
+            # already removed by patch_server_py, so drop the stale package
+            # dir too. Best-effort: a leftover dir without an import is inert.
+            _remove_legacy_package(dest_parent, pkg_src)
+        except OSError:
+            pass
         return dest
     finally:
         if stage_root.exists():
@@ -349,7 +435,11 @@ def install_package(
 
 
 def uninstall_package(chainner_dir: Path) -> bool:
-    """Remove ``chaiNNer_mangajanai`` and revert the ``server.py`` import."""
+    """Remove ``chaiNNer_libaji`` and revert the ``server.py`` import.
+
+    Also removes a legacy pre-rename ``chaiNNer_mangajanai`` installation
+    (import line and package dir) when present.
+    """
     backend_src = resolve_backend_src(chainner_dir)
     removed_import = patch_server_py(backend_src / "server.py", uninstall=True)
 
@@ -359,12 +449,14 @@ def uninstall_package(chainner_dir: Path) -> bool:
         _remove_target(dest)
         removed_pkg = True
 
-    return removed_pkg or removed_import
+    removed_legacy = _remove_legacy_package(backend_src / "packages")
+
+    return removed_pkg or removed_import or removed_legacy
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Install or uninstall the chaiNNer_mangajanai custom node package."
+        description="Install or uninstall the chaiNNer_libaji custom node package."
     )
     parser.add_argument(
         "--chainner-dir",
@@ -380,21 +472,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--uninstall",
         action="store_true",
-        help="Uninstall chaiNNer_mangajanai and remove the server.py patch.",
+        help="Uninstall chaiNNer_libaji and remove the server.py patch.",
     )
     args = parser.parse_args(argv)
 
     if args.uninstall:
         changed = uninstall_package(args.chainner_dir)
         print(
-            "Uninstalled chaiNNer_mangajanai."
+            "Uninstalled chaiNNer_libaji."
             if changed
-            else "chaiNNer_mangajanai was not installed."
+            else "chaiNNer_libaji was not installed."
         )
         return 0
 
     dest = install_package(args.chainner_dir, symlink=args.symlink)
-    print(f"Installed chaiNNer_mangajanai to: {dest}")
+    print(f"Installed chaiNNer_libaji to: {dest}")
     return 0
 
 
